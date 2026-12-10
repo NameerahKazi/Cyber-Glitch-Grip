@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GlitchGrip // AI Gesture Tracking Game</title>
+
+  <!-- Google Fonts: Orbitron (Display) & Share Tech Mono (HUD/Terminal) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Share+Tech+Mono&display=swap"
+    rel="stylesheet"
+  />
+
+  <link rel="stylesheet" href="styles.css" />
+
+  <!-- p5.js -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.4/p5.min.js"></script>
+  <!-- MediaPipe Hands -->
+  <script
+    src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"
+    crossorigin="anonymous"
+  ></script>
+</head>
+<body>
+  <!-- Hidden video element for webcam capture -->
+  <video id="webcam" autoplay playsinline muted></video>
+
+  <!-- p5.js Canvas Container -->
+  <div id="canvas-container"></div>
+
+  <!-- Retro-terminal CRT Scanlines & Vignette -->
+  <div id="scanlines" aria-hidden="true"></div>
+  <div id="vignette" aria-hidden="true"></div>
+
+  <!-- HUD Layer (Visible during Calibration & Gameplay) -->
+  <div id="hud-layer" class="hidden">
+    <!-- Top HUD Bar -->
+    <header class="hud-top">
+      <div class="hud-panel brand-panel">
+        <span class="corner-bracket tl"></span>
+        <span class="corner-bracket tr"></span>
+        <span class="corner-bracket bl"></span>
+        <span class="corner-bracket br"></span>
+        <div class="brand-title">GLITCH<span class="accent-secondary">GRIP</span></div>
+        <div class="status-line">
+          <span class="pulse-dot" id="tracking-dot"></span>
+          <span id="tracking-status">NEURAL LINK: STANDBY</span>
+        </div>
+      </div>
+
+      <div class="hud-panel stats-panel">
+        <span class="corner-bracket tl"></span>
+        <span class="corner-bracket tr"></span>
+        <span class="corner-bracket bl"></span>
+        <span class="corner-bracket br"></span>
+        <div class="stat-block">
+          <span class="stat-label">SCORE</span>
+          <span class="stat-value" id="hud-score">00000</span>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="stat-block">
+          <span class="stat-label">COMBO</span>
+          <span class="stat-value accent-secondary" id="hud-combo">x1</span>
+          <div class="combo-bar-track">
+            <div class="combo-bar-fill" id="combo-bar-fill"></div>
+          </div>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="stat-block">
+          <span class="stat-label">LEVEL</span>
+          <span class="stat-value" id="hud-level">01</span>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="stat-block">
+          <span class="stat-label">TIME</span>
+          <span class="stat-value" id="hud-timer">60s</span>
+        </div>
+      </div>
+
+      <div class="hud-panel controls-panel">
+        <span class="corner-bracket tl"></span>
+        <span class="corner-bracket tr"></span>
+        <span class="corner-bracket bl"></span>
+        <span class="corner-bracket br"></span>
+        <button id="btn-audio" class="hud-btn" title="Toggle Audio">
+          <span id="audio-icon">🔊</span> AUDIO: ON
+        </button>
+        <button id="btn-cam-bg" class="hud-btn" title="Toggle Subtle Camera Feed">
+          CAM: OFF
+        </button>
+        <button id="btn-end-run" class="hud-btn danger" title="End Current Run">
+          END RUN
+        </button>
+      </div>
+    </header>
+
+    <!-- Bottom HUD Bar -->
+    <footer class="hud-bottom">
+      <div class="hud-panel gesture-readout-panel">
+        <span class="corner-bracket tl"></span>
+        <span class="corner-bracket tr"></span>
+        <span class="corner-bracket bl"></span>
+        <span class="corner-bracket br"></span>
+        <div class="readout-item">
+          <span class="stat-label">HAND_L / P1</span>
+          <span class="gesture-badge" id="hand-0-gesture">NO SIGNAL</span>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="readout-item">
+          <span class="stat-label">HAND_R / P2</span>
+          <span class="gesture-badge" id="hand-1-gesture">NO SIGNAL</span>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="readout-item">
+          <span class="stat-label">PALETTE</span>
+          <span class="gesture-badge" id="palette-name">CYBER_CYAN</span>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="readout-item">
+          <span class="stat-label">HIGH SCORE</span>
+          <span class="gesture-badge" id="hud-highscore">00000</span>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Center Event Banner (Level Up / Special Gesture) -->
+  <div id="event-banner" class="hidden" aria-live="polite">
+    <div id="event-banner-text">LEVEL UP // 02</div>
+  </div>
+
+  <!-- Welcome Tutorial Overlay -->
+  <section id="tutorial-overlay" class="overlay-screen">
+    <div class="hud-panel modal-card tutorial-card">
+      <span class="corner-bracket tl"></span>
+      <span class="corner-bracket tr"></span>
+      <span class="corner-bracket bl"></span>
+      <span class="corner-bracket br"></span>
+
+      <div class="modal-header">
+        <div class="tag-pill">SYS.BOOT // NEURAL_GESTURE_INTERFACE</div>
+        <h1 class="glitch-title" data-text="GLITCHGRIP">GLITCHGRIP</h1>
+        <p class="subtitle">
+          Channel AI hand-tracking energy into neon cyber-effects. Chain gestures fast to build combos and level up before the clock runs out.
+        </p>
+      </div>
+
+      <div class="gesture-grid">
+        <div class="gesture-card">
+          <div class="gesture-icon">🖐️</div>
+          <h3>OPEN PALM</h3>
+          <p>Neutral stance. Hold <strong>both hands open</strong> to weave a crackling plasma energy string between your palms.</p>
+        </div>
+        <div class="gesture-card">
+          <div class="gesture-icon">🤏</div>
+          <h3>PINCH</h3>
+          <p>Touch <strong>thumb &amp; index tip</strong>. Cycles the neon colour palette and emits glowing particle code bytes.</p>
+        </div>
+        <div class="gesture-card">
+          <div class="gesture-icon">✊</div>
+          <h3>FIST</h3>
+          <p>Close all fingertips into your palm. Unleashes a <strong>lightning shockwave</strong> and electric particle burst.</p>
+        </div>
+        <div class="gesture-card">
+          <div class="gesture-icon">🫶</div>
+          <h3>2-HAND HEART</h3>
+          <p>Touch <strong>thumbs together</strong> at the bottom and <strong>index tips</strong> at the top to trigger a celebratory cyber-heart wave.</p>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button id="btn-start-calibration" class="cyber-btn primary">
+          INITIALIZE CAMERA &amp; CALIBRATE
+        </button>
+        <button id="btn-quick-start" class="cyber-btn secondary">
+          SKIP CALIBRATION
+        </button>
+      </div>
+      <p class="privacy-note">
+        100% local in-browser AI via MediaPipe Hands. Webcam frames never leave your device.
+      </p>
+    </div>
+  </section>
+
+  <!-- Step-by-Step Calibration Overlay -->
+  <section id="calibration-overlay" class="overlay-screen hidden">
+    <div class="hud-panel modal-card calibration-card">
+      <span class="corner-bracket tl"></span>
+      <span class="corner-bracket tr"></span>
+      <span class="corner-bracket bl"></span>
+      <span class="corner-bracket br"></span>
+
+      <div class="calib-header">
+        <span class="tag-pill">CALIBRATION_SEQUENCE</span>
+        <span class="calib-step-counter" id="calib-step-counter">STEP 1 OF 4</span>
+      </div>
+
+      <div class="calib-body">
+        <div class="calib-icon" id="calib-icon">🖐️</div>
+        <h2 id="calib-title">OPEN PALM</h2>
+        <p id="calib-instruction">
+          Hold one or both hands open in front of your webcam with fingers spread.
+        </p>
+
+        <div class="calib-progress-wrapper">
+          <div class="calib-progress-label">
+            <span id="calib-detect-status">WAITING FOR GESTURE...</span>
+            <span id="calib-percent">0%</span>
+          </div>
+          <div class="calib-progress-track">
+            <div class="calib-progress-fill" id="calib-progress-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="calib-steps-dots" id="calib-dots">
+        <span class="step-dot active"></span>
+        <span class="step-dot"></span>
+        <span class="step-dot"></span>
+        <span class="step-dot"></span>
+      </div>
+
+      <div class="modal-actions">
+        <button id="btn-skip-calib-step" class="cyber-btn secondary">
+          SKIP THIS GESTURE
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Game Over Overlay -->
+  <section id="gameover-overlay" class="overlay-screen hidden">
+    <div class="hud-panel modal-card gameover-card">
+      <span class="corner-bracket tl"></span>
+      <span class="corner-bracket tr"></span>
+      <span class="corner-bracket bl"></span>
+      <span class="corner-bracket br"></span>
+
+      <div class="tag-pill">SESSION_TERMINATED</div>
+      <h2 class="glitch-title small" data-text="SYSTEM OVERLOAD">SYSTEM OVERLOAD</h2>
+      <p id="new-highscore-badge" class="highscore-badge hidden">★ NEW HIGH SCORE RECORDED ★</p>
+
+      <div class="gameover-stats">
+        <div class="go-stat">
+          <span class="stat-label">FINAL SCORE</span>
+          <span class="go-value" id="go-score">0</span>
+        </div>
+        <div class="go-stat">
+          <span class="stat-label">HIGH SCORE</span>
+          <span class="go-value accent-secondary" id="go-highscore">0</span>
+        </div>
+        <div class="go-stat">
+          <span class="stat-label">MAX COMBO</span>
+          <span class="go-value" id="go-combo">x1</span>
+        </div>
+        <div class="go-stat">
+          <span class="stat-label">LEVEL REACHED</span>
+          <span class="go-value" id="go-level">1</span>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button id="btn-play-again" class="cyber-btn primary">
+          REBOOT &amp; PLAY AGAIN
+        </button>
+        <button id="btn-recalibrate" class="cyber-btn secondary">
+          RECALIBRATE
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Camera Error Overlay -->
+  <section id="camera-error-overlay" class="overlay-screen hidden">
+    <div class="hud-panel modal-card error-card">
+      <span class="corner-bracket tl"></span>
+      <span class="corner-bracket tr"></span>
+      <span class="corner-bracket bl"></span>
+      <span class="corner-bracket br"></span>
+      <div class="tag-pill error-pill">HARDWARE_FAULT // CAM_DENIED</div>
+      <h2>WEBCAM ACCESS REQUIRED</h2>
+      <p id="camera-error-msg">
+        GlitchGrip needs webcam access to track your hand gestures. Please allow camera permissions in your browser and retry.
+      </p>
+      <div class="modal-actions">
+        <button id="btn-retry-camera" class="cyber-btn primary">RETRY CAMERA</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Application Scripts -->
+  <script src="audio.js"></script>
+  <script src="gestures.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
